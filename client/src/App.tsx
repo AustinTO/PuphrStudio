@@ -1,6 +1,7 @@
 import { StudioNav, StudioFooter, ProductSection, ProductDirectory, ProductDetail, TechnologyPage, InsightsPage, AboutPage, ClientWorkPage, ClientDetailPage, NotFoundPage } from "./Portfolio";
 import { products, productPath, productRoutes } from "./products";
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import ContactVerification from "@/components/ContactVerification";
 import ParallaxBackground from "@/components/ParallaxBackground";
 import { Toaster } from "@/components/ui/toaster";
 import { Input } from "@/components/ui/input";
@@ -545,7 +546,11 @@ function HomePage() {
   const [showFloatingCta, setShowFloatingCta] = useState(false);
   const heroRef = useRef<HTMLElement>(null);
 
-  const contactEndpoint = import.meta.env.VITE_CONTACT_ENDPOINT || "/api/contact";
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [verificationAttempt, setVerificationAttempt] = useState(0);
+  const contactEndpoint = import.meta.env.VITE_CONTACT_ENDPOINT ||
+    "https://puphr-resend.austintaylorodell.workers.dev/";
+  const contactSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || "0x4AAAAAAG-BZCPIcADgclzx";
 
   useEffect(() => {
     const updateFloatingCta = () => {
@@ -580,6 +585,7 @@ function HomePage() {
 
   const handleContactSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting || !turnstileToken) return;
 
     setIsSubmitting(true);
 
@@ -587,11 +593,23 @@ function HomePage() {
       const response = await fetch(contactEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(contactForm),
+        body: JSON.stringify({
+          name: contactForm.name,
+          email: contactForm.email,
+          message: [
+            contactForm.message.trim(),
+            contactForm.company && `Company: ${contactForm.company}`,
+            contactForm.website && `Website: ${contactForm.website}`,
+            contactForm.needs.length > 0 && `Needs: ${contactForm.needs.join(", ")}`,
+          ].filter(Boolean).join("\n\n"),
+          turnstileToken,
+        }),
       });
 
       if (!response.ok) {
-        const message = (await response.text()) || "Failed to send message.";
+        const message = response.status === 429
+          ? "Too many attempts. Wait a minute and try again."
+          : "The form did not send. Please try again or email contact@puphr.com.";
         throw new Error(message);
       }
 
@@ -611,6 +629,8 @@ function HomePage() {
       });
     } finally {
       setIsSubmitting(false);
+      setTurnstileToken("");
+      setVerificationAttempt(previous => previous + 1);
     }
   };
 
@@ -986,9 +1006,14 @@ function HomePage() {
                   <p className="text-sm leading-6 text-foreground/60">
                     No pressure. No spam. Just a practical next-step recommendation.
                   </p>
+                  <ContactVerification
+                    siteKey={contactSiteKey}
+                    attempt={verificationAttempt}
+                    onToken={setTurnstileToken}
+                  />
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || !turnstileToken}
                     className="inline-flex min-h-12 items-center justify-center rounded-full border border-secondary/40 bg-secondary px-6 py-3 text-base font-semibold text-secondary-foreground transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-70"
                   >
                     {isSubmitting ? "Sending..." : "Request a Presence Check"}
